@@ -9804,6 +9804,29 @@ const finishQuiz = (overrideHearts = null, forceCrash70 = false) => {
                                                             </button>
                                                         );
                                                     })()}
+
+                                                    {activeQuizMode !== 'ancrage' && (
+                                                        <button
+                                                            onClick={() => {
+                                                                const qid = quizQuestions[currentQuizIndex] && quizQuestions[currentQuizIndex].id;
+                                                                if (!qid) return;
+                                                                const deja = Object.values(ancrageData).some(item =>
+                                                                    (item.questionId === qid || item.entryId === qid) && item.status === 'active'
+                                                                );
+                                                                if (deja) {
+                                                                    alert("Ce QCM est déjà dans l'UE Ancrage Mémoriel.");
+                                                                    return;
+                                                                }
+                                                                addAncrageEntry(qid);
+                                                                alert("⚓ QCM ajouté à l'UE Ancrage Mémoriel (J0).");
+                                                            }}
+                                                            className="px-3 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border bg-purple-950/60 border-purple-500 text-purple-200 hover:bg-purple-900/70"
+                                                            title="Ajouter ce QCM à l'UE Ancrage Mémoriel"
+                                                        >
+                                                            <span>⚓</span>
+                                                            <span>Ancrage</span>
+                                                        </button>
+                                                    )}
                                                 </div>
 
                                                 <div className="flex items-center gap-3">
@@ -10282,6 +10305,29 @@ const isValidated = !isExamMode && Boolean(validatedQuestions[currentQuizIndex])
                                                     <span>🚩</span>
                                                     <span>{flaggedQuestions[currentQuizIndex] ? 'Marqué' : 'À relire'}</span>
                                                 </button>
+
+                                                {activeQuizMode !== 'ancrage' && (
+                                                    <button
+                                                        onClick={() => {
+                                                            const qid = currentQ && currentQ.id;
+                                                            if (!qid) return;
+                                                            const deja = Object.values(ancrageData).some(item =>
+                                                                (item.questionId === qid || item.entryId === qid) && item.status === 'active'
+                                                            );
+                                                            if (deja) {
+                                                                alert("Ce QCM est déjà dans l'UE Ancrage Mémoriel.");
+                                                                return;
+                                                            }
+                                                            addAncrageEntry(qid);
+                                                            alert("⚓ QCM ajouté à l'UE Ancrage Mémoriel (J0).");
+                                                        }}
+                                                        className="px-3 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border bg-purple-950/60 border-purple-500 text-purple-200 hover:bg-purple-900/70"
+                                                        title="Ajouter ce QCM à l'UE Ancrage Mémoriel"
+                                                    >
+                                                        <span>⚓</span>
+                                                        <span>Ancrage</span>
+                                                    </button>
+                                                )}
                                             </div>
 
                                             <div className="flex items-center gap-3">
