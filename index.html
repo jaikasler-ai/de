@@ -8196,13 +8196,13 @@
                 }
             }, [ancrageData]);
 
-            // Algorithme Anki : Paliers & Intervalles stricts (en jours)
-            // J0 = Faute/Aujourd’hui (0j), J1 = Demain (1j), J7 = 7j, J14 = 14j, J28 = 28j
-            const STANDARD_INTERVALS = [0, 2, 7, 14, 28];
-            const STANDARD_LABELS = ["J0 (Aujourd’hui)", 'J1 (Demain)', 'J7 (dans 7j)', 'J14 (dans 14j)', 'J28 (dans 28j)'];
+            // Algorithme Anki : paliers stricts J0 -> J1 -> J2 -> J3 -> J7 -> J14 -> J28 (en jours)
+            // J0 = faute du jour, J1 = demain, J2 = 2 jours, J3 = 3 jours, puis 7/14/28 jours.
+            const STANDARD_INTERVALS = [0, 1, 2, 3, 7, 14, 28];
+            const STANDARD_LABELS = ["J0 (Aujourd’hui)", 'J1 (Demain)', 'J2 (dans 2j)', 'J3 (dans 3j)', 'J7 (dans 7j)', 'J14 (dans 14j)', 'J28 (dans 28j)'];
 
-            const REINFORCED_INTERVALS = [0, 2, 3, 6, 12, 24];
-            const REINFORCED_LABELS = ["J0 (Aujourd’hui)", 'J1 (Demain)', 'J3 (dans 3j)', 'J6 (dans 6j)', 'J12 (dans 12j)', 'J24 (dans 24j)'];
+            const REINFORCED_INTERVALS = [0, 1, 2, 3, 6, 12, 24];
+            const REINFORCED_LABELS = ["J0 (Aujourd’hui)", 'J1 (Demain)', 'J2 (dans 2j)', 'J3 (dans 3j)', 'J6 (dans 6j)', 'J12 (dans 12j)', 'J24 (dans 24j)'];
 
             const getAncrageStepLabel = (item) => {
                 if (!item) return "J0 (Aujourd’hui)";
@@ -8212,7 +8212,7 @@
             };
 
             const getAncrageNextStepLabel = (item) => {
-                if (!item) return 'J2 (dans 2j)';
+                if (!item) return 'J1 (Demain)';
                 const intervals = item.isReinforced ? REINFORCED_INTERVALS : STANDARD_INTERVALS;
                 const labels = item.isReinforced ? REINFORCED_LABELS : STANDARD_LABELS;
                 const nextIdx = item.stepIndex + 1;
@@ -8273,6 +8273,36 @@
                 });
             };
 
+            // Fait progresser une entrée d'ancrage après une révision : J0 -> J1 -> J2 -> J3 -> J7 -> J14 -> J28
+            const advanceAncrageEntry = (entryId, isCorrect) => {
+                if (!entryId) return;
+                setAncrageData(prev => {
+                    const key = Object.keys(prev).find(k => k === entryId || prev[k].entryId === entryId || prev[k].questionId === entryId);
+                    if (!key) return prev;
+                    const item = prev[key];
+                    if (item.status === 'mastered') return prev;
+                    const now = Date.now();
+                    const dayMs = 24 * 3600 * 1000;
+                    const failureCount = (item.failureCount || 0) + (isCorrect ? 0 : 1);
+                    const isReinforced = Boolean(item.isReinforced) || failureCount >= 3;
+                    const intervals = isReinforced ? REINFORCED_INTERVALS : STANDARD_INTERVALS;
+                    const mastered = isCorrect && ((item.stepIndex || 0) + 1) >= intervals.length;
+                    const stepIndex = isCorrect ? Math.min((item.stepIndex || 0) + 1, intervals.length - 1) : 0;
+                    return {
+                        ...prev,
+                        [key]: {
+                            ...item,
+                            stepIndex,
+                            failureCount,
+                            isReinforced,
+                            status: mastered ? 'mastered' : 'active',
+                            lastReviewTimestamp: now,
+                            nextReviewTimestamp: mastered ? now : now + intervals[stepIndex] * dayMs
+                        }
+                    };
+                });
+            };
+
             const clearAncrageAll = () => {
                 if (window.confirm("Êtes-vous sûr de vouloir réinitialiser et supprimer TOUS les QCM de l'ancrage mémoriel ? Cette action remettra votre boîte d'ancrage à zéro.")) {
                     setAncrageData({});
@@ -8305,21 +8335,11 @@
                         alert("Aucun QCM en mode renforcé (3+ échecs) pour le moment.");
                         return;
                     }
-                } else if (filter === 'j0') {
-                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && item.stepIndex === 0);
-                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape J0 (Aujourd’hui)."); return; }
-                } else if (filter === 'j1') {
-                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && item.stepIndex === 1);
-                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape J1 (Demain)."); return; }
-                } else if (filter === 'j7') {
-                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && item.stepIndex === 2);
-                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape J7 (7 jours)."); return; }
-                } else if (filter === 'j14') {
-                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && item.stepIndex === 3);
-                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape J14 (14 jours)."); return; }
-                } else if (filter === 'j28') {
-                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && item.stepIndex === 4);
-                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape J28 (28 jours)."); return; }
+                } else if (['j0','j1','j2','j3','j7','j14','j28'].includes(filter)) {
+                    const stepMap = { j0: 0, j1: 1, j2: 2, j3: 3, j7: 4, j14: 5, j28: 6 };
+                    const step = stepMap[filter];
+                    targetEntries = ancrageList.filter(item => item.status === 'active' && !item.isReinforced && (item.stepIndex || 0) === step);
+                    if (targetEntries.length === 0) { alert("Aucun QCM actuellement à l’étape " + filter.toUpperCase() + "."); return; }
                 } else {
                     targetEntries = ancrageList.filter(item => item.status === 'active');
                     if (targetEntries.length === 0) {
@@ -8916,6 +8936,13 @@
                             correctChoices: currentQ.answers.map((a, i) => a.correct ? i : null).filter(x => x !== null)
                         }];
                     });
+                }
+
+                if (activeQuizMode === 'ancrage') {
+                    advanceAncrageEntry(currentQ._ancrageEntryId, errorsCount === 0);
+                } else if (errorsCount > 0) {
+                    // Tout QCM raté entre automatiquement dans la boîte d'ancrage (J0)
+                    addAncrageEntry(currentQ.id);
                 }
 
                 setValidatedQuestions(prev => ({ ...prev, [currentQuizIndex]: true }));
@@ -11718,11 +11745,13 @@ const isValidated = !isExamMode && Boolean(validatedQuestions[currentQuizIndex])
                                                 {[
                                                     { id: 'due', label: `⚡ Du Jour (${ancrageDueCount})` },
                                                     { id: 'all', label: `Tout (${ancrageActiveCount})` },
-                                                    { id: 'j0', label: `J0 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && i.stepIndex===0).length})` },
-                                                    { id: 'j1', label: `J1 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && i.stepIndex===1).length})` },
-                                                    { id: 'j7', label: `J7 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && i.stepIndex===2).length})` },
-                                                    { id: 'j14', label: `J14 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && i.stepIndex===3).length})` },
-                                                    { id: 'j28', label: `J28 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && i.stepIndex===4).length})` },
+                                                    { id: 'j0', label: `J0 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===0).length})` },
+                                                    { id: 'j1', label: `J1 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===1).length})` },
+                                                    { id: 'j2', label: `J2 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===2).length})` },
+                                                    { id: 'j3', label: `J3 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===3).length})` },
+                                                    { id: 'j7', label: `J7 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===4).length})` },
+                                                    { id: 'j14', label: `J14 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===5).length})` },
+                                                    { id: 'j28', label: `J28 (${ancrageList.filter(i => i.status==='active' && !i.isReinforced && (i.stepIndex||0)===6).length})` },
                                                     { id: 'reinforced', label: `🚨 Renforcé (${ancrageReinforcedCount})` },
                                                     { id: 'mastered', label: `🏆 Ancrés (${ancrageMasteredCount})` }
                                                 ].map(tab => (
@@ -11767,11 +11796,8 @@ const isValidated = !isExamMode && Boolean(validatedQuestions[currentQuizIndex])
                                             <div className="space-y-4">
                                                 {ancrageList.filter(item => {
                                                     if (ancrageTabFilter === 'due') return item.status === 'active' && item.nextReviewTimestamp <= nowMs;
-                                                    if (ancrageTabFilter === 'j0') return item.status === 'active' && !item.isReinforced && item.stepIndex === 0;
-                                                    if (ancrageTabFilter === 'j1') return item.status === 'active' && !item.isReinforced && item.stepIndex === 1;
-                                                    if (ancrageTabFilter === 'j7') return item.status === 'active' && !item.isReinforced && item.stepIndex === 2;
-                                                    if (ancrageTabFilter === 'j14') return item.status === 'active' && !item.isReinforced && item.stepIndex === 3;
-                                                    if (ancrageTabFilter === 'j28') return item.status === 'active' && !item.isReinforced && item.stepIndex === 4;
+                                                    const stepTabMap = { j0: 0, j1: 1, j2: 2, j3: 3, j7: 4, j14: 5, j28: 6 };
+                                                    if (stepTabMap[ancrageTabFilter] !== undefined) return item.status === 'active' && !item.isReinforced && (item.stepIndex || 0) === stepTabMap[ancrageTabFilter];
                                                     if (ancrageTabFilter === 'reinforced') return item.status === 'active' && item.isReinforced;
                                                     if (ancrageTabFilter === 'mastered') return item.status === 'mastered';
                                                     return item.status === 'active';
